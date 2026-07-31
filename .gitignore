@@ -1,0 +1,7 @@
+# secrets & runtime data — never commit
+.env
+data/
+venv/
+.venv/
+__pycache__/
+*.pyc

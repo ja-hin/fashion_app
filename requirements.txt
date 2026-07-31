@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+gunicorn
+pillow>=11.0
+aiofiles
+python-multipart
+requests
+google-genai>=1.40.0
