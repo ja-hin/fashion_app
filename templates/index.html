@@ -484,7 +484,7 @@ textarea.cs-prompt:disabled{background:var(--surface2);color:var(--muted);cursor
         <div class="toolbar"><div class="search"><span class="si">⌕</span><input id="logSearch" placeholder="Search logs…" oninput="loadLogs()"/></div>
           <div class="daterange">From <input type="date" id="logFrom" onchange="loadLogs()"/> to <input type="date" id="logTo" onchange="loadLogs()"/></div>
           <button class="ghost" style="margin-left:auto" onclick="exportLogs()">⬇ Export CSV</button></div>
-        <div class="tablewrap"><table><thead><tr><th>Date / time</th><th>Shoot</th><th>Pose</th><th>Category</th><th>Type</th><th>Status</th><th>Cost</th><th>AI Model</th><th>In tok</th><th>Out tok</th><th>Total tok</th><th>File</th></tr></thead><tbody id="logBody"></tbody></table>
+        <div class="tablewrap"><table><thead><tr><th>Date / time</th><th>Shoot</th><th>Pose</th><th>Category</th><th>Type</th><th>Status</th><th>Cost</th><th>AI Model</th><th>In tok</th><th>Out tok</th><th>Total tok</th><th>Cost (USD)</th><th>File</th></tr></thead><tbody id="logBody"></tbody></table>
           <div class="logfoot" id="logFoot"></div></div>
       </section>
 
@@ -1597,9 +1597,13 @@ async function loadLogs(){
     <td>${r.category||''}</td><td>${r.type==='genie'?'Genie':'Image'}</td><td><span class="pill ${st}">${cap(st)}</span></td>
     <td class="mono">${r.cost||0}</td><td class="mono">${esc(r.ai_model||'—')}</td>
     <td class="mono">${r.in_tok??''}</td><td class="mono">${r.out_tok??''}</td><td class="mono">${r.tot_tok??''}</td>
+    <td class="mono">${fmtUsd(r.usd)}</td>
     <td class="mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis">${r.img?`<a class="logfile" href="#" onclick="logView('${escA(r.img)}','${escA(r.file||'image.jpg')}');return false;">${esc(r.file||'')}</a>`:esc(r.file||'')}</td></tr>`;}).join('');
-  $('logFoot').innerHTML=`<span>Images: <b>${j.summary.images}</b></span><span>Credits spent: <b>${j.summary.credits}</b></span><span>Genie uses: <b>${j.summary.genie}</b></span><span>Total tokens: <b>${(j.summary.tokens||0).toLocaleString()}</b></span>`;
+  $('logFoot').innerHTML=`<span>Images: <b>${j.summary.images}</b></span><span>Credits spent: <b>${j.summary.credits}</b></span><span>Genie uses: <b>${j.summary.genie}</b></span><span>Total tokens: <b>${(j.summary.tokens||0).toLocaleString()}</b></span><span>AI spend: <b>$${(j.summary.usd||0).toFixed(4)}</b></span>`;
 }
+/* Per-image AI spend is fractions of a cent, so 4 decimals — anything less
+   rounds every row to $0.00 and the column looks broken. */
+function fmtUsd(v){ if(v===null||v===undefined||v==='')return''; const n=+v; return isNaN(n)?'':'$'+n.toFixed(4); }
 async function loadUsage(){
   const p=new URLSearchParams({q:$('usgSearch').value||'',frm:$('usgFrom').value||'',to:$('usgTo').value||''});
   const j=await (await fetch('/api/logs?'+p)).json();

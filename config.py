@@ -47,6 +47,29 @@ MAX_IMG_PX = 1400
 DEFAULT_BALANCE_IMAGES = int(_env("DEFAULT_BALANCE_IMAGES", "100"))
 PRICE_PER_IMAGE        = 1     # legacy flat fallback; real pricing is the admin grid
 
+# --- What the AI actually costs US (USD per 1,000,000 tokens) --------
+# Purely for the "Cost (USD)" column in the Logs tab — this is our own spend
+# with Google, NOT what the user is charged (that stays the credits grid above).
+# Keep these in sync with Google's published Gemini API price list; a model that
+# isn't listed here falls back to TOKEN_RATE_DEFAULT.
+# Override on the server without editing code:
+#   TOKEN_RATES_USD='{"gemini-3.1-flash-image":{"in":0.30,"out":30.0}}'
+import json as _json
+
+TOKEN_RATES_USD = {
+    "gemini-3.1-flash-image":      {"in": 0.30, "out": 30.00},
+    "gemini-3.1-flash-lite-image": {"in": 0.10, "out": 20.00},
+    "gemini-2.5-flash":            {"in": 0.30, "out":  2.50},   # older text-only rows
+}
+TOKEN_RATE_DEFAULT = {"in": 0.30, "out": 30.00}
+
+try:
+    _r = _env("TOKEN_RATES_USD", "")
+    if _r:
+        TOKEN_RATES_USD.update(_json.loads(_r))
+except Exception:
+    pass   # bad JSON must never stop the app booting — keep the defaults
+
 # --- Prompt Genie (AI prompt helper) --------------------------------
 GENIE_FREE_PER_PROMPT  = 1     # (legacy) free improvements per prompt
 GENIE_PRICE_PER_IMPROVE= 0.1   # (legacy) default per-improve charge

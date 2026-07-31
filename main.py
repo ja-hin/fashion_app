@@ -111,6 +111,30 @@ def read_logs():
         except Exception: pass
     return out
 
+# ── what a call costs US in dollars ───────────────────────────────────────────
+# Rates live in config.TOKEN_RATES_USD (USD per 1M tokens, per model). This is
+# our own Google spend — separate from the credits we charge the user.
+TOKEN_RATES_USD = getattr(cfg, "TOKEN_RATES_USD", {})
+TOKEN_RATE_DEFAULT = getattr(cfg, "TOKEN_RATE_DEFAULT", {"in": 0.30, "out": 30.00})
+
+def usd_cost(model_id, in_tok, out_tok):
+    """USD spent on one AI call. Unknown model → default rate. Never raises."""
+    try:
+        rate = TOKEN_RATES_USD.get(model_id or "") or TOKEN_RATE_DEFAULT
+        return round((int(in_tok or 0)  * float(rate.get("in", 0))
+                    + int(out_tok or 0) * float(rate.get("out", 0))) / 1_000_000, 6)
+    except Exception:
+        return 0.0
+
+def row_usd(r):
+    """USD for a log row — stored value if present, else priced from its tokens
+    so rows written before this column existed still show a cost."""
+    v = r.get("usd")
+    if v not in (None, ""):
+        try: return float(v)
+        except Exception: pass
+    return usd_cost(r.get("ai_model"), r.get("in_tok"), r.get("out_tok"))
+
 # ── per-thread token-usage capture (feeds the Logs tab) ───────────────────────
 # Each generation runs in its own BackgroundTasks thread, so a threading.local
 # safely holds the token counts from the last AI call until the surrounding
@@ -122,9 +146,10 @@ def _record_usage(model_id, resp):
         pin = int(getattr(um, "prompt_token_count", 0) or 0)
         pout = int(getattr(um, "candidates_token_count", 0) or 0)
         tot = int(getattr(um, "total_token_count", 0) or 0) or (pin + pout)
-        _usage.last = {"ai_model": model_id, "in_tok": pin, "out_tok": pout, "tot_tok": tot}
+        _usage.last = {"ai_model": model_id, "in_tok": pin, "out_tok": pout, "tot_tok": tot,
+                       "usd": usd_cost(model_id, pin, pout)}
     except Exception:
-        _usage.last = {"ai_model": model_id, "in_tok": 0, "out_tok": 0, "tot_tok": 0}
+        _usage.last = {"ai_model": model_id, "in_tok": 0, "out_tok": 0, "tot_tok": 0, "usd": 0.0}
 
 def _pop_usage():
     u = getattr(_usage, "last", None)
@@ -1240,12 +1265,16 @@ async def logs(request:Request, frm:str="", to:str="", q:str=""):
             for m in ctx.get("manifest",[]):
                 if m.get("pose")==r.get("pose") and (Path(ctx["pdir"])/m["file"]).exists():
                     r["img"]=f"/outputs/{r['pid']}/{m['file']}"; break
+    # Dollar cost of each shown row (priced from tokens when not stored on the row).
+    for r in shown:
+        if r.get("tot_tok") or r.get("in_tok") or r.get("out_tok"): r["usd"]=row_usd(r)
     imgs=[r for r in out if r.get("type")=="image" and r.get("status")!="uploaded"]
     return {"rows":shown,
             "summary":{"images":len(imgs),
                        "credits":round(sum(float(r.get("cost",0)) for r in out),2),
                        "genie":sum(1 for r in out if r.get("type")=="genie"),
-                       "tokens":sum(int(r.get("tot_tok",0) or 0) for r in out)}}
+                       "tokens":sum(int(r.get("tot_tok",0) or 0) for r in out),
+                       "usd":round(sum(row_usd(r) for r in out),4)}}
 
 @app.get("/api/logs/export")
 async def logs_export(request:Request):
@@ -1253,11 +1282,13 @@ async def logs_export(request:Request):
     rows=read_logs()
     buf=io.StringIO(); w=csv.writer(buf)
     w.writerow(["timestamp","type","seed","pose","category","model","status","cost",
-                "ai_model","input_tokens","output_tokens","total_tokens","file"])
+                "ai_model","input_tokens","output_tokens","total_tokens","cost_usd","file"])
     for r in rows:
+        _has_tok = r.get("tot_tok") or r.get("in_tok") or r.get("out_tok")
         w.writerow([r.get("ts",""),r.get("type",""),r.get("seed",""),r.get("pose",""),
                     r.get("category",""),r.get("model",""),r.get("status",""),r.get("cost",""),
                     r.get("ai_model",""),r.get("in_tok",""),r.get("out_tok",""),r.get("tot_tok",""),
+                    (f"{row_usd(r):.6f}" if _has_tok else ""),
                     r.get("file","")])
     return PlainTextResponse(buf.getvalue(), media_type="text/csv",
         headers={"Content-Disposition":'attachment; filename="aimagegen_logs.csv"'})
