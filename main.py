@@ -907,8 +907,18 @@ def owns(req, pid):
     return bool(u["is_admin"]) or _shoot_owner(pid)==u["id"]
 
 @app.get("/",response_class=HTMLResponse)
-async def index():
+async def landing():
+    # Public marketing homepage. The studio app itself lives at /app.
+    async with aiofiles.open(BASE/"templates"/"aimagegen-v3.html",encoding="utf-8") as f: return await f.read()
+
+@app.get("/app",response_class=HTMLResponse)
+async def studio():
     async with aiofiles.open(BASE/"templates"/"index.html",encoding="utf-8") as f: return await f.read()
+
+@app.get("/logo-black.png")
+async def _logo_black(): return FileResponse(BASE/"templates"/"logo-black.png", media_type="image/png")
+@app.get("/logo-white.png")
+async def _logo_white(): return FileResponse(BASE/"templates"/"logo-white.png", media_type="image/png")
 
 def _set_session(resp, uid):
     tok=auth.create_session(uid)
@@ -1239,7 +1249,7 @@ async def delete_product(pid:str, request:Request):
     return {"ok":True,"pid":pid}
 
 @app.get("/api/logs")
-async def logs(request:Request, frm:str="", to:str="", q:str=""):
+async def logs(request:Request, frm:str="", to:str="", q:str="", model:str=""):
     me=current_user(request)
     if not me: raise HTTPException(401)
     rows=read_logs(); q=(q or "").lower()
@@ -1253,6 +1263,10 @@ async def logs(request:Request, frm:str="", to:str="", q:str=""):
         if q and q not in json.dumps(r).lower(): continue
         out.append(r)
     out.reverse()
+    # distinct AI models available (for the filter dropdown), before applying it
+    ai_models=sorted({r.get("ai_model") for r in out if r.get("ai_model")})
+    if model:
+        out=[r for r in out if r.get("ai_model")==model]
     shown=out[:1000]
     # Backfill a viewable image URL for rows that predate the stored `img` field,
     # by matching the row's pose against the shoot's manifest files still on disk.
@@ -1269,7 +1283,7 @@ async def logs(request:Request, frm:str="", to:str="", q:str=""):
     for r in shown:
         if r.get("tot_tok") or r.get("in_tok") or r.get("out_tok"): r["usd"]=row_usd(r)
     imgs=[r for r in out if r.get("type")=="image" and r.get("status")!="uploaded"]
-    return {"rows":shown,
+    return {"rows":shown,"models":ai_models,
             "summary":{"images":len(imgs),
                        "credits":round(sum(float(r.get("cost",0)) for r in out),2),
                        "genie":sum(1 for r in out if r.get("type")=="genie"),

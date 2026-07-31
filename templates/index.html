@@ -376,7 +376,6 @@ textarea.cs-prompt:disabled{background:var(--surface2);color:var(--muted);cursor
     <div class="wallet"><span>BALANCE</span><b id="bal">—</b><span>CREDITS</span></div>
     <button class="ib" onclick="toggleTheme()" id="themeBtn">☾</button>
     <span class="who" id="who" title=""></span>
-    <button class="ghost logoutbtn" onclick="logout()"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg> Log out</button>
     <div class="menuwrap">
       <button class="ib" id="gearBtn" onclick="toggleMenu(event)" title="Menu" aria-label="Menu">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -388,6 +387,8 @@ textarea.cs-prompt:disabled{background:var(--surface2);color:var(--muted);cursor
         <div class="menu-lbl" id="menuAdminLbl">Admin</div>
         <button id="menuLogs" onclick="goto('logs')"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg> Logs</button>
         <button id="menuAdmin" onclick="goto('admin')"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg> Admin settings</button>
+        <div class="menu-sep"></div>
+        <button onclick="logout()"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg> Log out</button>
       </div>
     </div>
   </div>
@@ -483,6 +484,7 @@ textarea.cs-prompt:disabled{background:var(--surface2);color:var(--muted);cursor
       <section id="view-log" class="page hide">
         <div class="toolbar"><div class="search"><span class="si">⌕</span><input id="logSearch" placeholder="Search logs…" oninput="loadLogs()"/></div>
           <div class="daterange">From <input type="date" id="logFrom" onchange="loadLogs()"/> to <input type="date" id="logTo" onchange="loadLogs()"/></div>
+          <select id="logModel" onchange="loadLogs()" style="padding:8px 10px"><option value="">All AI models</option></select>
           <button class="ghost" style="margin-left:auto" onclick="exportLogs()">⬇ Export CSV</button></div>
         <div class="tablewrap"><table><thead><tr><th>Date / time</th><th>Shoot</th><th>Pose</th><th>Category</th><th>Type</th><th>Status</th><th>Cost</th><th>AI Model</th><th>In tok</th><th>Out tok</th><th>Total tok</th><th>Cost (USD)</th><th>File</th></tr></thead><tbody id="logBody"></tbody></table>
           <div class="logfoot" id="logFoot"></div></div>
@@ -950,7 +952,9 @@ function mpFinishCsFlow(){
 }
 async function boot(){
   const r=await fetch('/api/me'); ME=await r.json();
-  if(!ME.authed){$('login').classList.remove('hide');$('app').style.visibility='hidden';return;}
+  if(!ME.authed){$('login').classList.remove('hide');$('app').style.visibility='hidden';
+    if(new URLSearchParams(location.search).get('signup'))authMode('signup');
+    return;}
   $('login').classList.add('hide');$('app').style.visibility='visible';
   $('ver').textContent='v'+ME.version; $('bal').textContent=fmt(ME.balance);
   $('who').textContent=ME.name||ME.email||''; $('who').title=ME.email||'';
@@ -1590,8 +1594,12 @@ function showResumed(title,n){
 
 /* ── logs ── */
 async function loadLogs(){
-  const p=new URLSearchParams({q:$('logSearch').value||'',frm:$('logFrom').value||'',to:$('logTo').value||''});
+  const p=new URLSearchParams({q:$('logSearch').value||'',frm:$('logFrom').value||'',to:$('logTo').value||'',model:$('logModel').value||''});
   const j=await (await fetch('/api/logs?'+p)).json();
+  // refresh the AI-model dropdown from what's available (preserve current choice)
+  const sel=$('logModel'), cur=sel.value, models=j.models||[];
+  sel.innerHTML='<option value="">All AI models</option>'+models.map(m=>`<option value="${escA(m)}">${esc(m)}</option>`).join('');
+  sel.value=models.includes(cur)?cur:'';
   $('logBody').innerHTML=j.rows.map(r=>{const st=(r.status||'').toLowerCase();
     return `<tr><td class="mono">${fmtLogDate(r.ts)}</td><td class="mono">${esc(r.shoot||(r.seed!=null?String(r.seed):''))}</td><td>${esc(r.pose||'')}</td>
     <td>${r.category||''}</td><td>${r.type==='genie'?'Genie':'Image'}</td><td><span class="pill ${st}">${cap(st)}</span></td>
